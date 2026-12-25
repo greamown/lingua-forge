@@ -123,7 +123,7 @@ test('practice kind separates vocabulary and sentences while honoring an explici
   assert.equal(a.run('itemKind({english:"I prefer tea",kind:"sentence"})'), 'sentence');
   a.run('data.push({id:"word-test",english:"perfume",chinese:"香水",seen:0,level:0});setPracticeKind("word","study")');
   assert.equal(a.run('studyQueue.length'), 1);
-  assert.equal(a.el('studyenglish').textContent, 'perfume');
+  assert.equal(a.el('studyprompt').textContent, 'perfume');
   a.run('startQuiz()');
   assert.equal(a.run('quizQueue.length'), 1);
   assert.equal(a.el('quizprompt').textContent, '香水');
@@ -169,7 +169,7 @@ test('normal and slow speech reuse the shared reader and report playback errors'
 
 test('shadowing can hide and reveal English without changing the material or grade', () => {
   const a = app();
-  a.run('startStudy();revealStudy()');
+  a.run('startStudy();setDirection(false);revealStudy()');
   const english = a.el('studyenglish').textContent;
   a.run('toggleStudyText()');
   assert.equal(a.el('studyenglish').classList.contains('hidden'), true);
@@ -185,7 +185,7 @@ test('adding missing vocabulary refreshes a previously empty practice session', 
   const a = app();
   a.run('setPracticeKind("word","study");mergeItems([{english:"efficient",chinese:"有效率的",kind:"word"}]);showTab("study")');
   assert.equal(a.el('studyempty').classList.contains('hidden'), true);
-  assert.equal(a.el('studyenglish').textContent, 'efficient');
+  assert.equal(a.el('studyprompt').textContent, 'efficient');
 });
 
 test('vocabulary examples speak the English sentence without its Chinese translation', () => {
@@ -354,4 +354,37 @@ test('deleting an item asks first and records the removal for sync', () => {
   const records = JSON.parse(stored.get('english-forge-v1-records'));
   assert.deepEqual(Object.keys(Object.values(records).find(r => !r.english)), ['at']);
   assert.equal(a.run('fromRecords(loadRecords()).length'), 9);
+});
+
+test('reading mode keeps the same card, hides Chinese and offers kana before grading', () => {
+  const storage = new Map();
+  const a = app('ja', storage);
+  a.run('data=[japaneseDemo[1]];startStudy()');
+  assert.equal(a.el('studyprompt').textContent, '駅');
+  assert.ok(a.el('studyanswer').classList.contains('hidden'));
+  assert.ok(!a.el('readTools').classList.contains('hidden'));
+  a.run('toggleKana()');
+  assert.equal(a.el('kanaHint').textContent, 'えき');
+  assert.ok(!a.el('kanaHint').classList.contains('hidden'));
+  a.run('revealStudy()');
+  assert.equal(a.el('studyenglish').textContent, '車站');
+  assert.equal(a.run('data[0].seen'), 0);
+  assert.equal(app('ja', storage).run('readFirst'), true);
+  assert.equal(app('en', storage).run('readFirst'), true);
+  a.run('setDirection(false)');
+  assert.equal(app('ja', storage).run('readFirst'), false);
+  assert.equal(app('en', storage).run('readFirst'), true);
+  assert.equal(a.el('studyprompt').textContent, '車站');
+  assert.ok(a.el('studyanswer').classList.contains('hidden'));
+});
+
+test('home resumes the active English card without reshuffling or rating it', () => {
+  const a = app();
+  a.run('startStudy();revealStudy();grade(2);showTab("home")');
+  const current = a.run('studyQueue[studyIndex]');
+  assert.match(a.el('startLabel').textContent, /繼續練習/);
+  a.run('openPractice()');
+  assert.equal(a.el('studyprompt').textContent, current.english);
+  assert.equal(a.run('studyIndex'), 1);
+  assert.equal(current.seen, 0);
 });
