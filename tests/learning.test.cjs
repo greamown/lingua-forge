@@ -114,32 +114,25 @@ test('saving learning progress marks the cloud copy as needing a backup', () => 
   assert.ok(a.run('window.lastDirtyAt') > 0);
 });
 
-test('practice kind separates vocabulary and sentences while honoring an explicit kind', () => {
+test('library type filters honor explicit kinds without changing which sentences can be practiced', () => {
   const a = app();
   assert.equal(a.run('itemKind({english:"perfume"})'), 'word');
-  assert.equal(a.run('itemKind({english:"highly efficient"})'), 'word');
   assert.equal(a.run('itemKind({english:"Let me think about it."})'), 'sentence');
-  assert.equal(a.run('itemKind({english:"How are you?"})'), 'sentence');
   assert.equal(a.run('itemKind({english:"I prefer tea",kind:"sentence"})'), 'sentence');
-  a.run('data.push({id:"word-test",english:"perfume",chinese:"香水",seen:0,level:0});setPracticeKind("word","study")');
-  assert.equal(a.run('studyQueue.length'), 1);
-  assert.equal(a.el('studyprompt').textContent, 'perfume');
-  a.run('startQuiz()');
-  assert.equal(a.run('quizQueue.length'), 1);
-  assert.equal(a.el('quizprompt').textContent, '香水');
+  a.run('data.push({english:"perfume",chinese:"香水",kind:"word"});setLibraryKind("word")');
+  assert.match(a.el('items').innerHTML, /perfume/);
+  a.run('startStudy();startQuiz()');
+  assert.ok(a.run('studyQueue.length > 0 && studyQueue.every(x => itemKind(x) === "sentence")'));
+  assert.ok(a.run('quizQueue.length > 0 && quizQueue.every(x => itemKind(x) === "sentence")'));
 });
 
-test('a kind with no content shows an empty state rather than an unrelated question', () => {
+test('a vocabulary-only library leaves both sentence sessions empty', () => {
   const a = app();
-  a.run('setPracticeKind("word","study")');
+  a.run('data=[{english:"perfume",chinese:"香水",kind:"word"}];startStudy();startQuiz()');
   assert.equal(a.el('studyempty').classList.contains('hidden'), false);
-  assert.equal(a.el('studydone').classList.contains('hidden'), true);
   assert.equal(a.el('studybox').classList.contains('hidden'), true);
-  a.run('showTab("quiz")');
   assert.equal(a.el('quizempty').classList.contains('hidden'), false);
-  a.run('setPracticeKind("sentence","study")');
-  assert.equal(a.el('studyempty').classList.contains('hidden'), true);
-  assert.ok(a.run('studyQueue.length') > 0);
+  assert.equal(a.el('quizbox').classList.contains('hidden'), true);
 });
 
 test('import and manual kind corrections retain content and learning progress', () => {
@@ -181,11 +174,11 @@ test('shadowing can hide and reveal English without changing the material or gra
   assert.equal(a.run('studyQueue[0].seen'), 0);
 });
 
-test('adding missing vocabulary refreshes a previously empty practice session', () => {
+test('adding the first sentence refreshes a previously empty practice session', () => {
   const a = app();
-  a.run('setPracticeKind("word","study");mergeItems([{english:"efficient",chinese:"有效率的",kind:"word"}]);showTab("study")');
+  a.run('data=[];startStudy();mergeItems([{english:"It is efficient.",chinese:"它很有效率。",kind:"sentence"}]);showTab("study")');
   assert.equal(a.el('studyempty').classList.contains('hidden'), true);
-  assert.equal(a.el('studyprompt').textContent, 'efficient');
+  assert.equal(a.el('studyprompt').textContent, 'It is efficient.');
 });
 
 test('vocabulary examples speak the English sentence without its Chinese translation', () => {
@@ -316,7 +309,7 @@ test('Japanese cards hide the translation provenance notice and preserve other n
   const a = app('ja');
   const notice = '中文為匯入時補充翻譯，非 Notion 原文。';
   for (const extra of ['', '讀音可能漏字。']) {
-    a.run('data=[{english:"水",chinese:"水",source:"Notion Japan",note:'+JSON.stringify(extra+notice)+'}];startStudy();renderLibrary()');
+    a.run('data=[{english:"水をください。",chinese:"請給我水。",source:"Notion Japan",note:'+JSON.stringify(extra+notice)+'}];startStudy();renderLibrary()');
     assert.equal(a.el('studyextra').textContent, extra || 'Notion Japan');
     assert.ok(!a.el('items').innerHTML.includes(notice));
     assert.equal(a.el('items').innerHTML.includes('<details>'), !!extra);
@@ -359,22 +352,25 @@ test('deleting an item asks first and records the removal for sync', () => {
 test('reading mode keeps the same card, hides Chinese and offers kana before grading', () => {
   const storage = new Map();
   const a = app('ja', storage);
-  a.run('data=[japaneseDemo[1]];startStudy()');
-  assert.equal(a.el('studyprompt').textContent, '駅');
+  a.run('data=[japaneseDemo[1],japaneseDemo[6]];startStudy()');
+  assert.equal(a.el('studyprompt').textContent, '駅はどこですか。');
   assert.ok(a.el('studyanswer').classList.contains('hidden'));
   assert.ok(!a.el('readTools').classList.contains('hidden'));
   a.run('toggleKana()');
-  assert.equal(a.el('kanaHint').textContent, 'えき');
+  assert.equal(a.el('kanaHint').textContent, 'えきはどこですか。');
   assert.ok(!a.el('kanaHint').classList.contains('hidden'));
   a.run('revealStudy()');
-  assert.equal(a.el('studyenglish').textContent, '車站');
+  assert.equal(a.el('studyenglish').textContent, '車站在哪裡？');
+  assert.match(a.el('studyVocabulary').textContent, /駅 · えき · 車站/);
+  a.run('startQuiz();checkQuiz(true)');
+  assert.match(a.el('quizVocabulary').textContent, /駅 · えき · 車站/);
   assert.equal(a.run('data[0].seen'), 0);
   assert.equal(app('ja', storage).run('readFirst'), true);
   assert.equal(app('en', storage).run('readFirst'), true);
   a.run('setDirection(false)');
   assert.equal(app('ja', storage).run('readFirst'), false);
   assert.equal(app('en', storage).run('readFirst'), true);
-  assert.equal(a.el('studyprompt').textContent, '車站');
+  assert.equal(a.el('studyprompt').textContent, '車站在哪裡？');
   assert.ok(a.el('studyanswer').classList.contains('hidden'));
 });
 
